@@ -23,6 +23,8 @@ class RegisterRequest {
     @NotBlank @Size(min = 8, max = 64)
     public String password;
     public String phone;
+
+
 }
 
 class AuthResponse {
@@ -38,6 +40,8 @@ class AuthResponse {
         public String role;
         public Long restaurantId;
         public String restaurantName;
+        public String restaurantSlug;
+        public String logoUrl;
     }
 }
 

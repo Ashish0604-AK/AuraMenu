@@ -4,6 +4,8 @@ import { Observable, catchError, of, map } from 'rxjs';
 import { environment } from '../environments/environment';
 import { Category } from '../models/category.model';
 import { ApiResponse } from '../models/api-response.model';
+import { AuthService } from './auth.service';
+
 
 @Injectable({
   providedIn: 'root'
@@ -39,48 +41,59 @@ export class CategoryService {
     }
   }
 
-  getCategoriesForRestaurant(restaurantId?: string): Category[] {
-    return this.categoriesList().sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  private authService = inject(AuthService);
+
+  fetchCategories(restaurantId: string): Observable<Category[]> {
+    const rId = parseInt(restaurantId, 10) || 
+                parseInt(this.authService.currentUser()?.restaurantId || '1', 10);
+
+    return this.http.get<ApiResponse<any[]>>(
+      `${environment.apiUrl}/restaurants/${rId}/categories`
+    ).pipe(
+      map(res => {
+        let apiMapped: Category[] = [];
+
+        if (res?.success && Array.isArray(res.data)) {
+          apiMapped = res.data.map(item => ({
+            id:           String(item.id),
+            restaurantId: String(rId),
+            name:         item.name,
+            icon:         item.icon || 'Utensils',
+            sortOrder:    item.displayOrder || item.sortOrder || 1
+          }));
+        }
+
+        // Merge any locally added categories not yet synced to backend
+        const combined = [...apiMapped];
+        for (const localCat of this.localAddedCategories) {
+          const alreadyExists = combined.some(
+            c => String(c.id) === String(localCat.id) ||
+                c.name.toLowerCase() === localCat.name.toLowerCase()
+          );
+          if (!alreadyExists) combined.push(localCat);
+        }
+
+        if (combined.length > 0) {
+          this.categoriesList.set(combined);
+        }
+
+        return combined;
+      }),
+      catchError(err => {
+        console.warn('fetchCategories error:', err.message);
+        // Return cached local list — never return an Observable inside catchError
+        return of(this.categoriesList());
+      })
+    );
   }
 
   setCategories(categories: Category[]): void {
     this.categoriesList.set(categories);
   }
 
-  fetchCategories(restaurantId: string): Observable<Category[]> {
-    const numericId = parseInt(restaurantId, 10) || 1;
-    return this.http.get<ApiResponse<any[]>>(`${environment.apiUrl}/restaurants/${numericId}/categories`).pipe(
-      map(res => {
-        let apiMapped: Category[] = [];
-        if (res && res.success && Array.isArray(res.data)) {
-          apiMapped = res.data.map(item => ({
-            id: String(item.id),
-            restaurantId: String(restaurantId),
-            name: item.name,
-            icon: item.icon || 'Utensils',
-            sortOrder: item.displayOrder || item.sortOrder || 1
-          }));
-        }
-
-        const combined = [...apiMapped];
-        for (const localCat of this.localAddedCategories) {
-          if (!combined.some(c => String(c.id) === String(localCat.id) || c.name.toLowerCase() === localCat.name.toLowerCase())) {
-            combined.push(localCat);
-          }
-        }
-
-        if (combined.length > 0) {
-          this.categoriesList.set(combined);
-          return combined;
-        }
-
-        return this.getCategoriesForRestaurant(restaurantId);
-      }),
-      catchError(err => {
-        console.warn('API fetch categories notice:', err.message);
-        return of(this.getCategoriesForRestaurant(restaurantId));
-      })
-    );
+  // Keep this as alias so any code calling getCategoriesForRestaurant still works
+  getCategoriesForRestaurant(restaurantId: string): Observable<Category[]> {
+    return this.fetchCategories(restaurantId);
   }
 
   addCategory(category: Omit<Category, 'id'>): Category {
@@ -129,7 +142,7 @@ export class CategoryService {
 
     const numericId = parseInt(id.replace(/^c_?/, ''), 10);
     if (!isNaN(numericId)) {
-      const restId = 1;
+      const restId = parseInt(this.authService.currentUser()?.restaurantId || '1', 10);
       this.http.put<ApiResponse<any>>(`${environment.apiUrl}/restaurants/${restId}/categories/${numericId}`, { name, displayOrder: 1 })
         .pipe(catchError(() => of(null)))
         .subscribe();
@@ -137,17 +150,29 @@ export class CategoryService {
   }
 
   deleteCategory(id: string) {
+    // Remove immediately from UI
     this.categoriesList.update(list => list.filter(c => c.id !== id));
-    this.localAddedCategories = this.localAddedCategories.filter(c => c.id !== id);
+
+    this.localAddedCategories =
+      this.localAddedCategories.filter(c => c.id !== id);
+
     this.saveLocalCategories();
 
     const numericId = parseInt(id.replace(/^c_?/, ''), 10);
-    if (!isNaN(numericId)) {
-      const restId = 1;
-      this.http.delete<ApiResponse<any>>(`${environment.apiUrl}/restaurants/${restId}/categories/${numericId}`)
-        .pipe(catchError(() => of(null)))
-        .subscribe();
+
+    if (isNaN(numericId)) {
+      return of(null);
     }
+
+    const restId = parseInt(this.authService.currentUser()?.restaurantId || '1', 10);
+
+    return this.http
+      .delete<ApiResponse<any>>(
+        `${environment.apiUrl}/restaurants/${restId}/categories/${numericId}`
+      )
+      .pipe(
+        catchError(() => of(null))
+      );
   }
 
   reorderCategories(reordered: Category[]) {

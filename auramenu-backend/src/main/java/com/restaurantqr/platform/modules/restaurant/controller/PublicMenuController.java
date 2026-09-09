@@ -13,6 +13,9 @@ import com.restaurantqr.platform.modules.qr.service.QrCodeService;
 import com.restaurantqr.platform.modules.restaurant.entity.Restaurant;
 import com.restaurantqr.platform.modules.restaurant.service.RestaurantService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+// import com.restaurantqr.platform.common.BusinessException;
+import lombok.extern.slf4j.Slf4j;
 import lombok.Builder;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -86,8 +89,11 @@ public class PublicMenuController {
     @GetMapping("/restaurant/{slug}")
     public ResponseEntity<ApiResponse<MenuPayload>> getMenuBySlug(@PathVariable String slug) {
         Restaurant restaurant = restaurantService.findBySlug(slug);
-        if (restaurant.getStatus() != Restaurant.Status.ACTIVE) {
-            throw new com.restaurantqr.platform.common.ResourceNotFoundException("Restaurant not found or inactive");
+        if (Restaurant.Status.SUSPENDED.equals(restaurant.getStatus())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(
+                            "This restaurant is temporarily unavailable. Please try again later."
+                    ));
         }
         Long restaurantId = restaurant.getId();
 

@@ -93,6 +93,20 @@
 
 
 
+@keyframes heroFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-16px) rotate(1deg);
+  }
+}
+
+/* Custom class utility */
+.animate-hero-float {
+  animation: heroFloat 7s ease-in-out infinite;
+}
+
 
 /* Trust Logo Marquee */
 @keyframes logo-marquee {
@@ -140,4 +154,18 @@
   .logo-marquee {
     animation: none;
   }
+}
+
+
+@keyframes textGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 15px rgba(251, 146, 60, 0.3));
+  }
+  50% {
+    filter: drop-shadow(0 0 30px rgba(251, 146, 60, 0.7));
+  }
+}
+
+.animate-text-glow {
+  animation: textGlow 4s ease-in-out infinite;
 }

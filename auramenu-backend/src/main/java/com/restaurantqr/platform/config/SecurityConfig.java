@@ -74,7 +74,9 @@ public class SecurityConfig {
             "/auth/forgot-password",
             "/auth/reset-password",
             "/auth/invitations/**",
-            "/public/**",
+            
+            "/public/orders", 
+            "/public/orders/**",
             "/actuator/health",
             "/actuator/info",
     };

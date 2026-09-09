@@ -53,61 +53,38 @@ function getDashboardRoute(role: string | undefined): string {
   return '/login';
 }
 
-// ── Smart /dashboard redirect component ────────────────────────────────────
+// ── Dashboard redirect ──────────────────────────────────────────────────────
 import { Component, OnInit } from '@angular/core';
 
-@Component({
-  selector: 'app-dashboard-redirect',
-  standalone: true,
-  template: '',
-})
+@Component({ selector: 'app-dashboard-redirect', standalone: true, template: '' })
 class DashboardRedirect implements OnInit {
   auth   = inject(AuthService);
   router = inject(Router);
-
-  ngOnInit() {
-    this.router.navigate([getDashboardRoute(this.auth.currentUser()?.role)]);
-  }
+  ngOnInit() { this.router.navigate([getDashboardRoute(this.auth.currentUser()?.role)]); }
 }
 
 // ── Routes ─────────────────────────────────────────────────────────────────
 export const routes: Routes = [
   // Public
   { path: '',       component: Landing },
-  { path: 'login',  component: Login },
-  { path: 'signup', component: Signup },
+  { path: 'login',  component: Login   },
+  { path: 'signup', component: Signup  },
 
-  // Guest — no login needed
-  { path: 'menu/:restaurantId', component: CustomerMenu },
+  // Guest menu — no login needed
+  // Uses restaurant slug (e.g. /menu/le-jardin-de-provence)
+  // Also accepts numeric IDs and QR tokens (handled in RestaurantService.fetchRestaurantProfile)
+  { path: 'menu/:slug', component: CustomerMenu },
 
-  // /dashboard → redirects to correct role sub-route
-  {
-    path: 'dashboard',
-    component: DashboardRedirect,
-    canActivate: [authGuard],
-  },
+  // /dashboard → smart redirect by role
+  { path: 'dashboard', component: DashboardRedirect, canActivate: [authGuard] },
 
-  // Role-specific dashboards
-  {
-    path: 'dashboard/owner',
-    component: OwnerDashboard,
-    canActivate: [ownerGuard],
-  },
-  {
-    path: 'dashboard/chef',
-    component: ChefDashboard,
-    canActivate: [chefGuard],
-  },
-  {
-    path: 'dashboard/admin',
-    component: AdminDashboard,
-    canActivate: [adminGuard],
-  },
+  // Role dashboards
+  { path: 'dashboard/owner', component: OwnerDashboard, canActivate: [ownerGuard] },
+  { path: 'dashboard/chef',  component: ChefDashboard,  canActivate: [chefGuard]  },
+  { path: 'dashboard/admin', component: AdminDashboard, canActivate: [adminGuard] },
 
   // Error pages
   { path: '500', component: ServerError },
-  { path: '404', component: NotFound },
-
-  // Catch-all 404
-  { path: '**', component: NotFound },
+  { path: '404', component: NotFound    },
+  { path: '**',  component: NotFound    },
 ];

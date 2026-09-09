@@ -8,6 +8,8 @@ import com.restaurantqr.platform.users.entity.User;
 import com.restaurantqr.platform.users.repository.UserRepository;
 import com.restaurantqr.platform.security.JwtTokenProvider;
 import com.restaurantqr.platform.security.JwtUserDetails;
+// import com.restaurantqr.platform.common.BusinessException;
+import com.restaurantqr.platform.common.ForbiddenException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -16,6 +18,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.restaurantqr.platform.modules.restaurant.entity.Restaurant;
+import com.restaurantqr.platform.modules.restaurant.repository.RestaurantRepository;
 
 import java.time.LocalDateTime;
 import com.restaurantqr.platform.modules.auth.dto.UserRegistrationDto;
@@ -31,6 +36,7 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final AuthenticationManager authenticationManager;
     private final EmailService emailService;
+    private final RestaurantRepository restaurantRepository;
 
     // ─── Login ────────────────────────────────────────────────────────────────
 
@@ -49,32 +55,107 @@ public class AuthService {
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
 
+        // After getting the user object, before generating JWT:
+        if (user.getRestaurantId() != null) {
+            restaurantRepository.findById(user.getRestaurantId())
+                .ifPresent(restaurant -> {
+                    if (Restaurant.Status.SUSPENDED.equals(restaurant.getStatus())) {
+                        throw new ForbiddenException(
+                            "Your restaurant account has been suspended. Please contact support."
+                        );
+                    }
+                });
+        }
+
+
         return buildAuthResponse(userDetails, user);
     }
 
     // ─── Register (used by Super Admin to create owner accounts) ─────────────
 
     @Transactional
-    public AuthResponse register(UserRegistrationDto request, User.Role role) {
-        if (userRepository.existsByEmailAndIsDeletedFalse(request.email)) {
-            throw new ConflictException("An account with this email already exists");
+        public AuthResponse register(UserRegistrationDto request, User.Role role) {
+            if (userRepository.existsByEmailAndIsDeletedFalse(request.email)) {
+                throw new ConflictException("An account with this email already exists");
+            }
+
+            var user = User.builder()
+                    .name(request.name)
+                    .email(request.email)
+                    .password(passwordEncoder.encode(request.password))
+                    .phone(request.phone)
+                    .role(role)
+                    .status(User.Status.ACTIVE)
+                    .build();
+
+            user = userRepository.save(user);
+            log.info("New user registered: {} role={}", request.email, role);
+            log.info("DEBUG register: name='{}' restaurantName='{}' role={}", request.name, request.restaurantName, role);
+            
+            // user = userRepository.save(user); //Initial Save
+
+            if (User.Role.RESTAURANT_OWNER.equals(role)) {
+                String restName = (request.restaurantName != null && !request.restaurantName.isBlank())
+                    ? request.restaurantName
+                    : request.name + "'s Restaurant";  
+                var restaurant = Restaurant.builder()
+                        .name(restName)
+                        .slug(generateSlug(restName))
+                        .phone(request.restaurantPhone != null
+                                ? request.restaurantPhone
+                                : request.phone)
+                        .address(request.address)
+                        .city(request.city)
+                        .country(request.country)
+                        .logoUrl(request.logoUrl)
+                        .subscriptionPlan(parseSubscriptionPlan(request.subscriptionPlan))
+                        .build();
+
+                restaurant = restaurantRepository.save(restaurant);
+                
+                log.info("Restaurant created: {} slug={}", restaurant.getName(), restaurant.getSlug());
+
+                user.setRestaurantId(restaurant.getId());
+                user = userRepository.save(user);
+
+                
+            }
+            final User savedUser = user;
+
+            
+            if (User.Role.STAFF.equals(role) && request.restaurantName != null) {
+                restaurantRepository
+                    .findBySlugAndIsDeletedFalse(request.restaurantName.trim())
+                    .ifPresent(restaurant -> {
+                        savedUser.setRestaurantId(restaurant.getId());
+                        userRepository.save(savedUser);
+                        
+                        log.info("Chef linked to restaurant: {}", restaurant.getName());
+                    });
+            }
+
+            var userDetails = new JwtUserDetails(savedUser);
+            return buildAuthResponse(userDetails, savedUser);
         }
 
-        var user = User.builder()
-                .name(request.name)
-                .email(request.email)
-                .password(passwordEncoder.encode(request.password))
-                .phone(request.phone)
-                .role(role)
-                .status(User.Status.ACTIVE)
-                .build();
+        // ── Slug generator ────────────────────────────────────────────────────────
+        private String generateSlug(String name) {
+            return name.toLowerCase()
+                    .replaceAll("[^a-z0-9\\s-]", "")
+                    .trim()
+                    .replaceAll("\\s+", "-")
+                    .replaceAll("-+", "-");
+        }
 
-        userRepository.save(user);
-        log.info("New user registered: {} role={}", request.email, role);
-
-        var userDetails = new JwtUserDetails(user);
-        return buildAuthResponse(userDetails, user);
-    }
+        // ── Plan parser ───────────────────────────────────────────────────────────
+        private Restaurant.SubscriptionPlan parseSubscriptionPlan(String plan) {
+            if (plan == null) return Restaurant.SubscriptionPlan.STARTER;
+            try {
+                return Restaurant.SubscriptionPlan.valueOf(plan.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                return Restaurant.SubscriptionPlan.STARTER;
+            }
+        }
 
     // ─── Refresh Token ────────────────────────────────────────────────────────
 
@@ -150,18 +231,25 @@ public class AuthService {
 
     private AuthResponse buildAuthResponse(JwtUserDetails userDetails, User user) {
         var response = new AuthResponse();
-        response.accessToken = jwtTokenProvider.generateAccessToken(userDetails);
+        response.accessToken  = jwtTokenProvider.generateAccessToken(userDetails);
         response.refreshToken = jwtTokenProvider.generateRefreshToken(userDetails);
 
-        var info = new AuthResponse.UserInfo();
-        info.id = user.getId();
-        info.name = user.getName();
-        info.email = user.getEmail();
-        info.role = user.getRole().name();
-        if (user.getRestaurant() != null) {
-            info.restaurantId = user.getRestaurant().getId();
-            info.restaurantName = user.getRestaurant().getName();
+        var info        = new AuthResponse.UserInfo();
+        info.id         = user.getId();
+        info.name       = user.getName();
+        info.email      = user.getEmail();
+        info.role       = user.getRole().name();
+        info.restaurantId = user.getRestaurantId();
+
+        // ── Fetch restaurant name + slug + logo if owner ──────────────
+        if (user.getRestaurantId() != null) {
+            restaurantRepository.findById(user.getRestaurantId()).ifPresent(r -> {
+                info.restaurantName = r.getName();
+                info.restaurantSlug = r.getSlug();
+                info.logoUrl        = r.getLogoUrl();
+            });
         }
+
         response.user = info;
         return response;
     }

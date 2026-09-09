@@ -24,7 +24,8 @@ import java.util.List;
 
 @Slf4j
 @Component
-@Profile("!test")
+// @Profile("!test")
+@Profile("dev-seed")
 @RequiredArgsConstructor
 public class DatabaseDataSeeder implements CommandLineRunner {
 
@@ -39,6 +40,9 @@ public class DatabaseDataSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
         log.info("Checking MySQL database initialization & seeding default data...");
+        if (restaurantRepository.count() > 0) {
+        return;
+    }
 
         // 1. Seed Restaurant
         Restaurant restaurant = restaurantRepository.findBySlugAndIsDeletedFalse("gourmet-bistro")

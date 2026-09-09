@@ -3,8 +3,13 @@ package com.restaurantqr.platform.modules.restaurant.controller;
 import com.restaurantqr.platform.common.ApiResponse;
 import com.restaurantqr.platform.modules.restaurant.entity.Restaurant;
 import com.restaurantqr.platform.modules.restaurant.service.RestaurantRequest;
+import com.restaurantqr.platform.common.ResourceNotFoundException;
 import com.restaurantqr.platform.modules.restaurant.service.RestaurantService;
+import com.restaurantqr.platform.modules.restaurant.repository.RestaurantRepository;
+import com.restaurantqr.platform.modules.restaurant.dto.RestaurantAdminDto;
 import jakarta.validation.Valid;
+import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -14,12 +19,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+@Slf4j
 @RestController
 @RequestMapping("/restaurants")
 @RequiredArgsConstructor
 public class RestaurantController {
 
     private final RestaurantService restaurantService;
+    private final RestaurantRepository restaurantRepository;
 
     // Public: customer fetches restaurant by slug for the menu page
     @GetMapping("/slug/{slug}")
@@ -36,7 +43,7 @@ public class RestaurantController {
     // Super admin: paginated list
     @GetMapping
     @PreAuthorize("hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Page<Restaurant>>> list(
+    public ResponseEntity<ApiResponse<Page<RestaurantAdminDto>>> list(
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
@@ -46,7 +53,7 @@ public class RestaurantController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN' , 'RESTAURANT_OWNER')")
     public ResponseEntity<ApiResponse<Restaurant>> create(@Valid @RequestBody RestaurantRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Restaurant created", restaurantService.create(request)));
@@ -66,4 +73,22 @@ public class RestaurantController {
         restaurantService.delete(id);
         return ResponseEntity.ok(ApiResponse.success("Restaurant deleted", null));
     }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> updateStatus(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body) {
+        
+        String status = body.get("status");
+        Restaurant restaurant = restaurantRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+        
+        restaurant.setStatus(Restaurant.Status.valueOf(status.toUpperCase()));
+        restaurantRepository.save(restaurant);
+        
+        log.info("Restaurant {} status changed to {}", restaurant.getName(), status);
+        return ResponseEntity.ok(ApiResponse.success("Status updated", null));
+    }
+
 }

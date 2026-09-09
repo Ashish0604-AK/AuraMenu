@@ -27,6 +27,11 @@
       <span class="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/20">
         CHEF
       </span>
+      @if (authService.currentUser()?.restaurantName) {
+        <span class="text-[10px] text-gray-500 mt-0.5">
+          {{ authService.currentUser()?.restaurantName }}
+        </span>
+      }
     </div>
 
     <!-- Right -->

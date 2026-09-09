@@ -102,10 +102,10 @@
         }
         <div>
           <h2 class="font-display font-bold text-sm sm:text-base leading-none text-white">
-            {{ activeRestaurant()?.name }}
+            {{ restaurantDisplayName() }}
           </h2>
           <span class="block text-[10px] text-gray-500 mt-1 font-mono font-semibold text-emerald-400">
-            ● VENUE ACTIVE PORT_3000
+            ● ACTIVE · {{restaurantLocation()}}
           </span>
         </div>
       </div>
@@ -385,19 +385,20 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
               <div *ngFor="let dish of paginatedMenuItems()"
-                   class="p-4 rounded-2xl bg-[#0f1117] border border-white/5 flex flex-col justify-between h-[300px] relative">
-                
+                class="p-4 rounded-2xl bg-[#0f1117] border border-white/5 flex flex-col justify-between relative"
+                [ngClass]="editDishId() === dish.id ? 'min-h-[380px]' : 'h-[300px]'">
+
+              <!-- ── VIEW MODE ─────────────────────────────────────── -->
+              @if (editDishId() !== dish.id) {
                 <div class="space-y-3">
-                  <!-- Image platter -->
+                  <!-- Image -->
                   <div class="w-full h-32 rounded-xl overflow-hidden relative shadow">
-                    <!-- Veg Badge overlaid -->
                     <span class="absolute top-2 left-2 px-2.5 py-1 text-[8px] font-bold tracking-wider rounded-md uppercase z-10"
                           [ngClass]="dish.isVeg ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'">
                       {{dish.isVeg ? 'Veg' : 'Non-Veg'}}
                     </span>
-                    <img class="w-full h-full object-cover" [src]="dish.image" alt="Item representation" referrerPolicy="no-referrer" />
+                    <img class="w-full h-full object-cover" [src]="dish.image" [alt]="dish.name" referrerPolicy="no-referrer" />
                   </div>
-
                   <!-- Details -->
                   <div>
                     <h5 class="text-xs sm:text-sm font-bold text-white truncate font-display">{{dish.name}}</h5>
@@ -405,30 +406,102 @@
                   </div>
                 </div>
 
-                <!-- Footer cards actions -->
+                <!-- Footer actions -->
                 <div class="border-t border-white/5 pt-3 flex items-center justify-between mt-3">
                   <span class="text-xs sm:text-sm font-extrabold text-orange-400 font-mono">${{dish.price | number:'1.2-2'}}</span>
-                  
-                  <div class="flex items-center space-x-3">
-                    
-                    <!-- Availability switch toggle -->
+
+                  <div class="flex items-center space-x-2">
+                    <!-- Availability toggle -->
                     <label class="relative inline-flex items-center cursor-pointer select-none h-6">
-                      <input type="checkbox" [checked]="dish.isAvailable" 
-                             (change)="toggleItemAvailability(dish.id)" 
-                             class="sr-only peer" />
-                      <div class="w-9 h-5 bg-zinc-850 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:rounded-full after:h-3 w-4 after:transition-all peer-checked:bg-orange-500"></div>
-                      <span class="text-[10px] text-gray-500 font-semibold ml-2 select-none">{{dish.isAvailable ? 'Cook' : 'OOS'}}</span>
+                      <input type="checkbox" [checked]="dish.isAvailable"
+                            (change)="toggleItemAvailability(dish.id)" class="sr-only peer" />
+                      <div class="w-9 h-5 bg-zinc-850 rounded-full peer peer-checked:after:translate-x-full
+                                  after:content-[''] after:absolute after:top-[4px] after:left-[4px]
+                                  after:bg-white after:rounded-full after:h-3 w-4 after:transition-all
+                                  peer-checked:bg-orange-500"></div>
+                      <span class="text-[10px] text-gray-500 font-semibold ml-2 select-none">
+                        {{dish.isAvailable ? 'Cook' : 'OOS'}}
+                      </span>
                     </label>
 
-                    <button (click)="deleteMenuItem(dish.id)"
-                            class="p-1 px-2.5 rounded bg-rose-500/10 text-rose-400 text-xs shrink-0 cursor-pointer hover:bg-rose-500/20">
-                      Delete
+                    <!-- Edit button ← NEW -->
+                    <button (click)="startEditDish(dish)"
+                            class="p-1 px-2.5 rounded bg-blue-500/10 text-blue-400 text-xs shrink-0
+                                  cursor-pointer hover:bg-blue-500/20 transition-colors">
+                      Edit
                     </button>
 
+                    <!-- Delete button -->
+                    <button (click)="deleteMenuItem(dish.id)"
+                            class="p-1 px-2.5 rounded bg-rose-500/10 text-rose-400 text-xs shrink-0
+                                  cursor-pointer hover:bg-rose-500/20 transition-colors">
+                      Delete
+                    </button>
                   </div>
                 </div>
+              }
 
-              </div>
+              <!-- ── EDIT MODE ─────────────────────────────────────── -->
+              @if (editDishId() === dish.id) {
+                <div class="flex flex-col gap-3 h-full">
+
+                  <div class="flex items-center justify-between pb-2 border-b border-white/5">
+                    <span class="text-xs font-bold text-orange-400">✏ Editing Dish</span>
+                    <button (click)="cancelEditDish()"
+                            class="text-[10px] text-gray-500 hover:text-white cursor-pointer">✕ Cancel</button>
+                  </div>
+
+                  <!-- Dish Name -->
+                  <div class="space-y-1">
+                    <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Dish Name</label>
+                    <input type="text"
+                          [value]="editDishName()"
+                          (input)="editDishName.set($any($event.target).value)"
+                          class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/10 text-xs
+                                  text-gray-200 focus:outline-none focus:border-orange-500/40" />
+                  </div>
+
+                  <!-- Price -->
+                  <div class="space-y-1">
+                    <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Price ($)</label>
+                    <input type="number" step="0.5" min="0"
+                          [value]="editDishPrice()"
+                          (input)="editDishPrice.set(+$any($event.target).value)"
+                          class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/10 text-xs
+                                  text-gray-200 focus:outline-none focus:border-orange-500/40" />
+                  </div>
+
+                  <!-- Description -->
+                  <div class="space-y-1 flex-1">
+                    <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Description</label>
+                    <textarea rows="2"
+                              [value]="editDishDescription()"
+                              (input)="editDishDescription.set($any($event.target).value)"
+                              class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/10 text-xs
+                                    text-gray-200 focus:outline-none focus:border-orange-500/40 resize-none"></textarea>
+                  </div>
+
+                  <!-- Veg toggle -->
+                  <label class="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
+                    <input type="checkbox"
+                          [checked]="editDishIsVeg()"
+                          (change)="editDishIsVeg.set($any($event.target).checked)"
+                          class="rounded bg-zinc-950 border-white/10 text-orange-500" />
+                    <span>Vegetarian</span>
+                  </label>
+
+                  <!-- Save -->
+                  <button (click)="saveEditDish()"
+                          class="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-xs font-bold
+                                text-white transition-all cursor-pointer mt-auto">
+                    Save Changes
+                  </button>
+
+                </div>
+              }
+
+            </div>
+
             </div>
 
             <!-- Pagination Controls -->
@@ -689,7 +762,7 @@
               
               <!-- Printable top guide stamp -->
               <div class="flex justify-between items-center text-[10px] font-mono text-zinc-400 uppercase tracking-widest border-b border-dashed pb-4 mb-8">
-                <span>{{activeRestaurant()?.name || 'Gourmet Bistro'}}</span>
+                <span>{{restaurantDisplayName()}}</span>
                 <span class="font-bold text-orange-600">{{selectedQr()?.tableNumber || 'TABLE 01'}}</span>
               </div>
 
@@ -771,8 +844,56 @@
                         font-bold cursor-pointer">Done</button>
         </div>
       } @else {
+
+        <!-- My Previous Tickets -->
+        @if (ownerTickets().length > 0) {
+          <div class="space-y-2">
+            <p class="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Recent Tickets</p>
+            @for (ticket of ownerTickets().slice(0, 3); track ticket.id) {
+              <div class="p-3 rounded-xl bg-zinc-950 border border-white/5 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <p class="text-[11px] font-semibold text-white truncate flex-1 mr-2">{{ ticket.subject }}</p>
+                  <span class="text-[9px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                        [ngClass]="ticket.status === 'OPEN' || ticket.status === 'IN_PROGRESS'
+                          ? 'bg-amber-500/15 text-amber-400'
+                          : 'bg-green-500/15 text-green-400'">
+                    {{ ticket.status }}
+                  </span>
+                </div>
+                <p class="text-[10px] text-gray-600">{{ ticket.createdAt | date:'dd MMM, hh:mm a' }}</p>
+                @if (ticket.adminReply) {
+                  <div class="pt-1.5 border-t border-white/5">
+                    <p class="text-[9px] text-purple-400 font-bold mb-0.5">Admin Reply:</p>
+                    <p class="text-[10px] text-gray-300 leading-relaxed">{{ ticket.adminReply }}</p>
+                  </div>
+                }
+              </div>
+            }
+            <div class="h-px bg-white/5 my-1"></div>
+          </div>
+        }
+
+
         <!-- Form -->
         <div class="space-y-4">
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Category</label>
+            <select [value]="supportCategory()"
+                    (change)="supportCategory.set($any($event.target).value)"
+                    class="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-white/5 text-xs
+                          text-gray-200 focus:outline-none focus:border-orange-500/30">
+              <option value="OTHER">General / Other</option>
+              <option value="TECHNICAL_ISSUE">Technical Issue</option>
+              <option value="QR_PROBLEM">QR Code Problem</option>
+              <option value="MENU_ISSUE">Menu Issue</option>
+              <option value="BILLING">Billing</option>
+              <option value="SUBSCRIPTION">Subscription</option>
+              <option value="FEATURE_REQUEST">Feature Request</option>
+              <option value="BUG_REPORT">Bug Report</option>
+            </select>
+          </div>
+
+
           <div class="space-y-1.5">
             <label class="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Priority</label>
             <div class="flex gap-2">

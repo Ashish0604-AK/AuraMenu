@@ -29,51 +29,52 @@ export interface SupportTicket {
 }
 
 // ── Mock Orders ──────────────────────────────────────────────────────────────
-export const MOCK_ORDERS: Order[] = [
-  {
-    id: 'ord-001',
-    tableNumber: 4,
-    items: [
-      { name: 'Truffle Fries', qty: 2 },
-      { name: 'Grilled Sea Bass', qty: 1, note: 'No lemon please' },
-      { name: 'Sparkling Water', qty: 2 },
-    ],
-    status: 'pending',
-    placedAt: new Date(Date.now() - 3 * 60 * 1000),
-    specialRequest: 'Allergy: No nuts'
-  },
-  {
-    id: 'ord-002',
-    tableNumber: 7,
-    items: [
-      { name: 'Caesar Salad', qty: 1 },
-      { name: 'Beef Tenderloin', qty: 2, note: 'Medium rare' },
-    ],
-    status: 'preparing',
-    placedAt: new Date(Date.now() - 12 * 60 * 1000),
-  },
-  {
-    id: 'ord-003',
-    tableNumber: 2,
-    items: [
-      { name: 'Mushroom Risotto', qty: 1 },
-      { name: 'Tiramisu', qty: 2 },
-      { name: 'Espresso', qty: 2 },
-    ],
-    status: 'preparing',
-    placedAt: new Date(Date.now() - 18 * 60 * 1000),
-  },
-  {
-    id: 'ord-004',
-    tableNumber: 11,
-    items: [
-      { name: 'Soup of the Day', qty: 3 },
-      { name: 'Garlic Bread', qty: 2 },
-    ],
-    status: 'done',
-    placedAt: new Date(Date.now() - 35 * 60 * 1000),
-  },
-];
+export const MOCK_ORDERS: Order[] = [];
+// export const MOCK_ORDERS: Order[] = [
+//   {
+//     id: 'ord-001',
+//     tableNumber: 4,
+//     items: [
+//       { name: 'Truffle Fries', qty: 2 },
+//       { name: 'Grilled Sea Bass', qty: 1, note: 'No lemon please' },
+//       { name: 'Sparkling Water', qty: 2 },
+//     ],
+//     status: 'pending',
+//     placedAt: new Date(Date.now() - 3 * 60 * 1000),
+//     specialRequest: 'Allergy: No nuts'
+//   },
+//   {
+//     id: 'ord-002',
+//     tableNumber: 7,
+//     items: [
+//       { name: 'Caesar Salad', qty: 1 },
+//       { name: 'Beef Tenderloin', qty: 2, note: 'Medium rare' },
+//     ],
+//     status: 'preparing',
+//     placedAt: new Date(Date.now() - 12 * 60 * 1000),
+//   },
+//   {
+//     id: 'ord-003',
+//     tableNumber: 2,
+//     items: [
+//       { name: 'Mushroom Risotto', qty: 1 },
+//       { name: 'Tiramisu', qty: 2 },
+//       { name: 'Espresso', qty: 2 },
+//     ],
+//     status: 'preparing',
+//     placedAt: new Date(Date.now() - 18 * 60 * 1000),
+//   },
+//   {
+//     id: 'ord-004',
+//     tableNumber: 11,
+//     items: [
+//       { name: 'Soup of the Day', qty: 3 },
+//       { name: 'Garlic Bread', qty: 2 },
+//     ],
+//     status: 'done',
+//     placedAt: new Date(Date.now() - 35 * 60 * 1000),
+//   },
+// ];
 
 // ── Mock Restaurants (Super Admin) ───────────────────────────────────────────
 export const MOCK_RESTAURANTS_ADMIN = [

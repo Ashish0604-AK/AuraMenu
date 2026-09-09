@@ -1,9 +1,10 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, catchError, of, map } from 'rxjs';
+import { Observable, catchError, of, map, forkJoin } from 'rxjs';
 import { environment } from '../environments/environment';
 import { MenuItem } from '../models/menu-item.model';
 import { ApiResponse } from '../models/api-response.model';
+import { AuthService } from './auth.service';
 
 @Injectable({
   providedIn: 'root'
@@ -39,8 +40,22 @@ export class MenuService {
     }
   }
 
-  getMenuItemsForCategories(categoryIds?: string[]): MenuItem[] {
-    return this.menuItemsList();
+  private authService = inject(AuthService);
+
+  getMenuItemsForCategories(categoryIds: string[]): Observable<MenuItem[]> {
+    const rId = this.authService.currentUser()?.restaurantId || '1';
+    // fetch per category and combine
+    const calls = categoryIds.map(catId =>
+      this.http.get<ApiResponse<any[]>>(
+        `${environment.apiUrl}/restaurants/${rId}/menu-items/category/${catId}`
+      ).pipe(
+        map(res => (res?.data || []).map((i: any) => this.addMenuItem(i))),
+        catchError(() => of([]))
+      )
+    );
+    return forkJoin(calls).pipe(
+      map(results => results.flat())
+    );
   }
 
   getMenuItemsForCategory(categoryId: string): MenuItem[] {
@@ -56,39 +71,32 @@ export class MenuService {
   }
 
   fetchMenuItems(restaurantId: string): Observable<MenuItem[]> {
-    const numericId = parseInt(restaurantId, 10) || 1;
-    return this.http.get<ApiResponse<any[]>>(`${environment.apiUrl}/public/restaurants/${numericId}/menu`).pipe(
+    const numericId = parseInt(restaurantId, 10) ;
+    if (!numericId) return of([]);
+    return this.http.get<ApiResponse<any[]>>(
+      `${environment.apiUrl}/public/restaurants/${numericId}/menu`
+    ).pipe(
       map(res => {
-        if (res && res.success && Array.isArray(res.data)) {
-          const apiMapped: MenuItem[] = res.data.map(item => ({
-            id: String(item.id),
-            categoryId: String(item.categoryId || (item.category ? item.category.id : 'c1')),
-            name: item.name,
-            price: Number(item.price),
+        if (res?.success && Array.isArray(res.data)) {
+          const mapped: MenuItem[] = res.data.map((item: any) => ({
+            id:          String(item.id),
+            categoryId:  String(item.category?.id || item.categoryId || ''),
+            name:        item.name,
+            price:       Number(item.price),
             description: item.description || '',
-            image: item.imageUrl || item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
+            image:       item.imageUrl || item.image || '',
             isAvailable: item.isAvailable ?? true,
-            isVeg: item.vegNonveg === 'VEG' || item.isVeg === true,
-            isPopular: item.isPopular || item.isChefSpecial || false,
-            spicyLevel: item.spiceLevel || 0,
-            calories: item.calories || undefined
+            isVeg:       item.vegNonveg === 'VEG' || item.vegNonveg === 'VEGAN',
+            isPopular:   item.isPopular || false,
+            spicyLevel:  item.spiceLevel || 0
           }));
-
-          // Merge API items with locally persisted items to ensure NO dish is lost on refresh
-          const combined = [...apiMapped];
-          for (const localItem of this.localAddedItems) {
-            if (!combined.some(i => String(i.id) === String(localItem.id) || i.name.toLowerCase() === localItem.name.toLowerCase())) {
-              combined.push(localItem);
-            }
-          }
-
-          this.menuItemsList.set(combined);
-          return combined;
+          this.menuItemsList.set(mapped);
+          return mapped;
         }
         return this.menuItemsList();
       }),
       catchError(err => {
-        console.warn('API fetch menu items notice:', err.message);
+        console.warn('fetchMenuItems error:', err.message);
         return of(this.menuItemsList());
       })
     );
@@ -106,7 +114,7 @@ export class MenuService {
     this.saveLocalItems();
     this.menuItemsList.update(list => [...list, newItem]);
 
-    const restId = 1;
+    const restId = parseInt(this.authService.currentUser()?.restaurantId || '1', 10);
     let parsedCatId = parseInt(String(item.categoryId).replace(/^c_?/, ''), 10);
     const numericCatId = (!isNaN(parsedCatId) && parsedCatId <= 2147483647) ? parsedCatId : 1;
     // Only send imageUrl if it's a real URL, never send base64 to backend
@@ -151,7 +159,7 @@ export class MenuService {
 
     const numericId = parseInt(id.replace(/^m_?/, ''), 10);
     if (!isNaN(numericId)) {
-      const restId = 1;
+      const restId = parseInt(this.authService.currentUser()?.restaurantId || '1', 10);
       const target = this.menuItemsList().find(i => i.id === id);
       if (target) {
         const imageUrl = target.image && !target.image.startsWith('data:') ? target.image : undefined;
@@ -178,7 +186,7 @@ export class MenuService {
 
     const numericId = parseInt(id.replace(/^m_?/, ''), 10);
     if (!isNaN(numericId)) {
-      const restId = 1;
+      const restId = parseInt(this.authService.currentUser()?.restaurantId || '1', 10);
       this.http.delete<ApiResponse<any>>(`${environment.apiUrl}/restaurants/${restId}/menu-items/${numericId}`)
         .pipe(catchError(() => of(null)))
         .subscribe();
@@ -192,7 +200,7 @@ export class MenuService {
           const next = !item.isAvailable;
           const numericId = parseInt(id.replace(/^m_?/, ''), 10);
           if (!isNaN(numericId)) {
-            this.http.patch<ApiResponse<any>>(`${environment.apiUrl}/restaurants/1/menu-items/${numericId}/availability`, { available: next })
+            this.http.patch<ApiResponse<any>>(`${environment.apiUrl}/restaurants/${parseInt(this.authService.currentUser()?.restaurantId || '1', 10)}/menu-items/${numericId}/availability`, { available: next })
               .pipe(catchError(() => of(null)))
               .subscribe();
           }

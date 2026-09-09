@@ -15,7 +15,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.restaurantqr.platform.modules.restaurant.repository.RestaurantRepository;
+import com.restaurantqr.platform.modules.restaurant.entity.Restaurant;
+
 import java.io.IOException;
+import java.util.Optional;
 
 @Slf4j
 @Component
@@ -24,6 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
+    private final RestaurantRepository restaurantRepository;
 
     @Override
     protected void doFilterInternal(
@@ -43,15 +48,46 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String email = jwtTokenProvider.extractEmail(token);
 
                 if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    var userDetails = userDetailsService.loadUserByUsername(email);
 
-                    if (userDetails.isEnabled() && userDetails.isAccountNonLocked() && jwtTokenProvider.validateToken(token, userDetails)) {
+                    JwtUserDetails userDetails =
+                            (JwtUserDetails) userDetailsService.loadUserByUsername(email);
+
+                    if (userDetails.isEnabled()
+                            && userDetails.isAccountNonLocked()
+                            && jwtTokenProvider.validateToken(token, userDetails)) {
+
+                        // Check if user's restaurant is suspended
+                        if (userDetails.getRestaurantId() != null) {
+
+                            Optional<Restaurant> restaurant =
+                                    restaurantRepository.findById(userDetails.getRestaurantId());
+
+                            if (restaurant.isPresent()
+                                    && Restaurant.Status.SUSPENDED.equals(restaurant.get().getStatus())) {
+
+                                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                                response.setContentType("application/json");
+                                response.getWriter().write(
+                                        "{\"success\":false,\"message\":\"Restaurant suspended\"}"
+                                );
+                                return;
+                            }
+                        }
+
                         var authToken = new UsernamePasswordAuthenticationToken(
-                                userDetails, null, userDetails.getAuthorities()
+                                userDetails,
+                                null,
+                                userDetails.getAuthorities()
                         );
-                        authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+
+                        authToken.setDetails(
+                                new WebAuthenticationDetailsSource().buildDetails(request)
+                        );
+
                         SecurityContextHolder.getContext().setAuthentication(authToken);
+
                         log.debug("Authenticated user: {}", email);
+
                     } else {
                         log.warn("User account inactive or locked: {}", email);
                     }

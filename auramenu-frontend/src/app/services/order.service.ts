@@ -1,118 +1,110 @@
-import { Injectable, signal, computed, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, catchError } from 'rxjs';
+import { Observable, catchError, of, map } from 'rxjs';
 import { environment } from '../environments/environment';
 
 export interface OrderItem {
-  name: string;
-  qty: number;
+  name:  string;
+  qty:   number;
+  price: number;
   note?: string;
-  notes?: string;
 }
 
-export interface Order {
-  id: string;
-  table: string;
-  tableNumber: string | number;
-  placedAt: string | Date;
-  status: 'pending' | 'preparing' | 'done';
-  items: OrderItem[];
-  specialRequest?: string;
-  waiterName?: string;
-  guestPhone?: string; 
+export interface PlaceOrderPayload {
+  guestPhone:     string;
+  restaurantSlug: string;
+  tableNumber:    string;
+  items:          OrderItem[];
+  totalAmount:    number;
+  notes?:         string;
 }
 
-@Injectable({
-  providedIn: 'root'
-})
+export interface Order{
+  id:           number | string;
+  guestPhone:   string;
+  tableNumber:  string;
+  status:       'pending' | 'preparing' | 'done' | 'cancelled';
+  totalAmount:  number;
+  placedAt:     string;
+  items:        OrderItem[] | string;  // may arrive as JSON string
+  notes?:       string;
+  restaurantId: number;
+}
+
+@Injectable({ providedIn: 'root' })
 export class OrderService {
   private http = inject(HttpClient);
-  private ordersList = signal<Order[]>([]);
 
-  constructor() {
-    this.loadOrders();
-  }
+  // Signals used by chef dashboard
+  ordersSignal = signal<Order[]>([]);
 
-  private getStorageKey(): string {
-    return 'aura_kitchen_orders';
-  }
-
-  private loadOrders(): void {
-    try {
-      const stored = localStorage.getItem(this.getStorageKey());
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          this.ordersList.set(parsed);
-          return;
-        }
-      }
-    } catch (e) {
-      console.warn('Could not load orders from storage', e);
-    }
-
-    // Default demo seed order if empty
-    const seedOrders: Order[] = [
-      {
-        id: 'ORD-101',
-        table: 'Table 05',
-        tableNumber: '05',
-        placedAt: new Date(Date.now() - 300000).toISOString(),
-        status: 'pending',
-        items: [
-          { name: 'Truffle Mushroom Burger', qty: 2, note: 'Medium Spice' },
-          { name: 'Artisanal French Fries', qty: 1 }
-        ],
-        specialRequest: 'No cutlery required, extra napkins please.',
-        waiterName: 'Self-Order QR'
-      }
-    ];
-    this.ordersList.set(seedOrders);
-    this.saveOrders(seedOrders);
-  }
-
-  private saveOrders(list: Order[]): void {
-    try {
-      localStorage.setItem(this.getStorageKey(), JSON.stringify(list));
-    } catch (e) {
-      console.warn('Could not save orders to storage', e);
-    }
-  }
-
-  getOrders(): Order[] {
-    return this.ordersList();
-  }
-
-  ordersSignal() {
-    return this.ordersList.asReadonly();
-  }
-
-  fetchOrders(): Observable<Order[]> {
-    return of(this.getOrders());
-  }
-
-  createOrder(orderData: Partial<Order>): Order {
-    const newId = orderData.id || ('ORD-' + Math.random().toString(36).substring(2, 8).toUpperCase());
-    const newOrder: Order = {
-      id: newId,
-      table: orderData.table || 'Table 01',
-      tableNumber: orderData.tableNumber || '01',
-      placedAt: new Date().toISOString(),
-      status: 'pending',
-      items: orderData.items || [],
-      specialRequest: orderData.specialRequest || 'Self-Order QR',
-      waiterName: orderData.waiterName || 'Self-Order QR'
-    };
-
-    this.ordersList.update(list => [newOrder, ...list]);
-    this.saveOrders(this.ordersList());
-    return newOrder;
-  }
-
-  updateOrderStatus(orderId: string, status: 'pending' | 'preparing' | 'done'): void {
-    this.ordersList.update(list =>
-      list.map(o => o.id === orderId ? { ...o, status } : o)
+  // ── Guest: place order ──────────────────────────────────────────────────
+  placeOrder(payload: PlaceOrderPayload): Observable<Order | null> {
+    return this.http.post<any>(
+      `${environment.apiUrl}/public/orders`, payload
+    ).pipe(
+      map(res => {
+        if (res?.success && res.data) return this.mapOrder(res.data);
+        return null;
+      }),
+      catchError(err => {
+        console.error('Place order error:', err);
+        return of(null);
+      })
     );
-    this.saveOrders(this.ordersList());
+  }
+
+  // ── Guest: fetch order history ──────────────────────────────────────────
+  getOrderHistory(phone: string, restaurantSlug: string): Observable<Order[]> {
+    return this.http.get<any>(
+      `${environment.apiUrl}/public/orders`,
+      { params: { phone, restaurantSlug } }
+    ).pipe(
+      map(res => (res?.data || []).map((o: any) => this.mapOrder(o))),
+      catchError(() => of([]))
+    );
+  }
+
+  // ── Chef: fetch all restaurant orders ──────────────────────────────────
+  getRestaurantOrders(): Observable<Order[]> {
+    return this.http.get<any>(`${environment.apiUrl}/orders`).pipe(
+      map(res => {
+        const orders = (res?.data || []).map((o: any) => this.mapOrder(o));
+        this.ordersSignal.set(orders);
+        return orders;
+      }),
+      catchError(() => of(this.ordersSignal()))
+    );
+  }
+
+  // ── Chef: update order status ───────────────────────────────────────────
+  updateOrderStatus(orderId: string | number, status: string): Observable<Order | null> {
+    return this.http.patch<any>(
+      `${environment.apiUrl}/orders/${orderId}/status`,
+      { status: status.toLowerCase() }
+    ).pipe(
+      map(res => res?.data ? this.mapOrder(res.data) : null),
+      catchError(() => of(null))
+    );
+  }
+
+  // ── Map backend response to OrderRecord ─────────────────────────────────
+  private mapOrder(o: any): Order {
+    let items = o.items;
+    // Parse JSON string if backend returns it as string
+    if (typeof items === 'string') {
+      try { items = JSON.parse(items); } catch { items = []; }
+    }
+    return {
+      id:           o.id,
+      guestPhone:   o.guestPhone   || o.guest_phone   || '',
+      tableNumber:  o.tableNumber  || o.table_number  || '',
+      status:       (o.status || 'pending').toLowerCase(),
+      totalAmount:  parseFloat(o.totalAmount || o.total_amount || 0),
+      placedAt:     o.placedAt     || o.placed_at     || new Date().toISOString(),
+      items,
+      notes:        o.notes || '',
+      restaurantId: o.restaurantId || o.restaurant_id || 0
+    };
   }
 }

@@ -29,6 +29,12 @@ public class Restaurant extends BaseEntity {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
+    @Transient
+    private String ownerName;  // Not stored in DB, used for API responses
+
+    @Transient
+    private String ownerEmail; // Not stored in DB, used for API responses
+
     @Column(name = "logo_url")
     private String logoUrl;
 

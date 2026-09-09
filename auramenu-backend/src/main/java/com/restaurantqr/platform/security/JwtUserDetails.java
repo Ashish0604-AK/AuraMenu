@@ -25,9 +25,13 @@ public class JwtUserDetails implements UserDetails {
         this.email = user.getEmail();
         this.password = user.getPassword();
         this.role = user.getRole().name();
-        this.restaurantId = user.getRestaurant() != null ? user.getRestaurant().getId() : null;
+        this.restaurantId = user.getRestaurantId();
         this.active = user.getStatus() == User.Status.ACTIVE;
         this.suspended = user.getStatus() == User.Status.SUSPENDED;
+    }
+
+    public Long getRestaurantId() {
+        return restaurantId;
     }
 
     @Override

@@ -6,6 +6,7 @@ import com.restaurantqr.platform.modules.menuitem.repository.MenuItemRepository;
 import com.restaurantqr.platform.modules.restaurant.entity.Restaurant;
 import com.restaurantqr.platform.modules.restaurant.repository.RestaurantRepository;
 import com.restaurantqr.platform.modules.subscription.repository.SubscriptionRepository;
+import com.restaurantqr.platform.modules.restaurant.dto.RestaurantAdminDto;
 import com.restaurantqr.platform.security.JwtUserDetails;
 import com.restaurantqr.platform.users.entity.User;
 import lombok.RequiredArgsConstructor;
@@ -45,8 +46,54 @@ public class RestaurantService {
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found: " + slug));
     }
 
-    public Page<Restaurant> findAll(String search, Pageable pageable) {
-        return repository.findAllActive(search, pageable);
+    public Page<RestaurantAdminDto> findAll(String search, Pageable pageable) {
+        Page<Restaurant> restaurants = repository.findAllActive(search, pageable);
+        
+        return restaurants.map(r -> {
+            RestaurantAdminDto dto = new RestaurantAdminDto();
+            // map all restaurant fields
+            dto.setId(r.getId());
+            dto.setName(r.getName());
+            dto.setSlug(r.getSlug());
+            dto.setAddress(r.getAddress());
+            dto.setCity(r.getCity());
+            dto.setCountry(r.getCountry());
+            dto.setPhone(r.getPhone());
+            dto.setLogoUrl(r.getLogoUrl());
+            // dto.setGstin(r.getGstin());
+
+            dto.setStatus(
+                r.getStatus() != null
+                    ? r.getStatus().name()
+                    : null
+            );
+
+            dto.setSubscriptionPlan(
+                r.getSubscriptionPlan() != null
+                    ? r.getSubscriptionPlan().name()
+                    : null
+            );
+
+            dto.setCreatedAt(
+                r.getCreatedAt() != null
+                    ? r.getCreatedAt().toString()
+                    : null
+            );
+
+            dto.setTotalItems(
+                (int) menuItemRepository.countByRestaurantIdAndIsDeletedFalse(r.getId())
+            );
+            
+            // Fetch owner from users table
+            userRepository.findByRestaurantIdAndRole(r.getId(), User.Role.RESTAURANT_OWNER)
+                .ifPresent(owner -> {
+                    dto.setOwnerName(owner.getName());
+                    dto.setOwnerEmail(owner.getEmail());
+                    dto.setOwnerPhone(owner.getPhone());
+                });
+            
+            return dto;
+        });
     }
 
     @Transactional

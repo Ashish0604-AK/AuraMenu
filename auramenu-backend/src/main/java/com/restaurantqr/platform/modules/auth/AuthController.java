@@ -2,6 +2,7 @@ package com.restaurantqr.platform.modules.auth;
 
 import com.restaurantqr.platform.common.ApiResponse;
 import com.restaurantqr.platform.modules.auth.dto.UserRegistrationDto;
+import com.restaurantqr.platform.modules.restaurant.repository.RestaurantRepository;
 import com.restaurantqr.platform.users.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -14,16 +15,38 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final RestaurantRepository restaurantRepository;
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Login successful", authService.login(request)));
     }
 
+    // @PostMapping("/register")
+    // public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody UserRegistrationDto request) {
+    //     // Public self-registration → RESTAURANT_OWNER role
+    //     return ResponseEntity.ok(ApiResponse.success("Account created", authService.register(request, User.Role.RESTAURANT_OWNER)));
+    // }
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody UserRegistrationDto request) {
-        // Public self-registration → RESTAURANT_OWNER role
-        return ResponseEntity.ok(ApiResponse.success("Account created", authService.register(request, User.Role.RESTAURANT_OWNER)));
+    public ResponseEntity<ApiResponse<AuthResponse>> register(
+            @Valid @RequestBody UserRegistrationDto request) {
+        
+        // Determine role from request
+        User.Role role = User.Role.RESTAURANT_OWNER; // default
+        if (request.restaurantName != null && !request.restaurantName.isBlank()) {
+            // Check if it's a chef registering with a restaurant code
+            // Chef sends restaurantName as slug code, owner sends actual name
+            // We distinguish by checking if restaurant with that slug already exists
+            boolean restaurantExists = restaurantRepository
+                .findBySlugAndIsDeletedFalse(request.restaurantName.trim().toLowerCase().replace(" ", "-"))
+                .isPresent();
+            if (restaurantExists) {
+                role = User.Role.STAFF; // chef joining existing restaurant
+            }
+        }
+        
+        return ResponseEntity.ok(ApiResponse.success("Account created",
+            authService.register(request, role)));
     }
 
     @PostMapping("/refresh")

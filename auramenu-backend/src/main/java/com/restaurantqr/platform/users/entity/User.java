@@ -59,9 +59,14 @@ public class User extends BaseEntity {
     @Column(name = "reset_token_expiry")
     private java.time.LocalDateTime resetTokenExpiry;
 
+// Make the entity relationship read-only
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "restaurant_id")
+    @JoinColumn(name = "restaurant_id", insertable = false, updatable = false)
     private Restaurant restaurant;
+
+    // Keep the raw ID as the writable column for AuthService to use
+    @Column(name = "restaurant_id")
+    private Long restaurantId;
 
     public enum Role {
         SUPER_ADMIN,

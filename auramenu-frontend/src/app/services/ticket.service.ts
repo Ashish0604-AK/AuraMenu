@@ -1,152 +1,243 @@
-import { Injectable, signal, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, catchError, of, map } from 'rxjs';
 import { environment } from '../environments/environment';
 import { ApiResponse } from '../models/api-response.model';
 
-export interface SupportTicketData {
-  id: string;
-  subject: string;
-  description: string;
-  message?: string;
-  status: 'open' | 'resolved';
-  priority: 'low' | 'medium' | 'high' | 'CRITICAL';
-  createdAt?: string | Date;
-  restaurantName?: string;
-  ownerName?: string;
-  ownerEmail?: string;
+export interface TicketMessage {
+  id:          number | string;
+  senderName:  string;
+  senderRole:  string;
+  message:     string;
+  createdAt:   string;
+  isInternal?: boolean;
 }
 
-@Injectable({
-  providedIn: 'root'
-})
+export interface SupportTicket {
+  id:             number | string;
+  restaurantId:   number | string;
+  restaurantName: string;
+  ownerName:      string;
+  ownerEmail:     string;
+  subject:        string;
+  message:        string;
+  status:         string;
+  priority:       string;
+  category:       string;
+  createdAt:      string;
+  adminReply?:    string;
+  messages?:      TicketMessage[];
+}
+
+@Injectable({ providedIn: 'root' })
 export class TicketService {
   private http = inject(HttpClient);
 
-  // Initialize with empty array — populated from live API
-  ticketsList = signal<SupportTicketData[]>([]);
+  ownerTickets  = signal<SupportTicket[]>([]);
+  adminTickets  = signal<SupportTicket[]>([]);
+  isLoading     = signal<boolean>(false);
 
-  createTicket(restaurantId: string, subject: string, description: string, priority: string = 'medium'): Observable<SupportTicketData> {
-    const numericId = parseInt(restaurantId.replace('r', ''), 10) || 1;
-    const body = {
-      category: 'QR_PROBLEM',
-      priority: priority.toUpperCase(),
-      subject,
-      description
+  // ── Owner: create ticket ──────────────────────────────────────────────────
+  // Backend requires: category (enum), priority (enum), subject, description
+  createTicket(
+    restaurantId: string,
+    subject:      string,
+    message:      string,
+    priority:     string = 'MEDIUM',
+    category:     string = 'OTHER'
+  ): Observable<SupportTicket | null> {
+
+    // Map frontend priority labels to backend enum values
+    const priorityMap: Record<string, string> = {
+      'low':    'LOW',
+      'medium': 'MEDIUM',
+      'high':   'HIGH',
+      'urgent': 'CRITICAL'
     };
 
-    return this.http.post<ApiResponse<any>>(`${environment.apiUrl}/tickets/restaurants/${numericId}`, body).pipe(
-      map((res: ApiResponse<any>) => {
-        const item: SupportTicketData = {
-          id: res?.data?.id ? String(res.data.id) : 'tk_' + Date.now(),
-          subject: res?.data?.subject || subject,
-          description: res?.data?.description || description,
-          message: res?.data?.description || description,
-          status: 'open',
-          priority: (res?.data?.priority || priority).toLowerCase() as any,
-          restaurantName: res?.data?.restaurantName || 'My Restaurant',
-          ownerName: res?.data?.createdByName || 'Owner',
-          ownerEmail: res?.data?.createdByEmail || '',
-          createdAt: res?.data?.createdAt ? new Date(res.data.createdAt) : new Date()
-        };
-        this.ticketsList.update((list: SupportTicketData[]) => [item, ...list]);
-        return item;
+    const body = {
+      subject,
+      description: message,
+      priority:    priorityMap[priority.toLowerCase()] || 'MEDIUM',
+      category:    category.toUpperCase() || 'OTHER',
+      attachments: null
+    };
+
+    return this.http.post<ApiResponse<any>>(
+      `${environment.apiUrl}/tickets/restaurants/${restaurantId}`, body
+    ).pipe(
+      map(res => {
+        if (res?.success && res.data) {
+          const ticket = this.mapTicket(res.data);
+          this.ownerTickets.update(list => [ticket, ...list]);
+          return ticket;
+        }
+        return null;
       }),
-      catchError((err: { message: string }) => {
-        console.warn('Create ticket failed:', err.message);
-        const item: SupportTicketData = {
-          id: 'tk_' + Date.now(),
+      catchError(err => {
+        console.warn('Create ticket error:', err.message);
+        // Local fallback — ticket is shown in UI even if backend fails
+        const ticket: SupportTicket = {
+          id:             'local_' + Date.now(),
+          restaurantId,
+          restaurantName: '',
+          ownerName:      '',
+          ownerEmail:     '',
           subject,
-          description,
-          message: description,
-          status: 'open',
-          priority: priority as any,
-          createdAt: new Date()
+          message,
+          status:         'OPEN',
+          priority:       priority.toUpperCase(),
+          category:       category.toUpperCase(),
+          createdAt:      new Date().toISOString()
         };
-        this.ticketsList.update((list: SupportTicketData[]) => [item, ...list]);
-        return of(item);
+        this.ownerTickets.update(list => [ticket, ...list]);
+        return of(ticket);
       })
     );
   }
 
-  fetchAdminTickets(): Observable<SupportTicketData[]> {
-    return this.http.get<ApiResponse<any>>(`${environment.apiUrl}/admin/tickets`).pipe(
-      map((res: ApiResponse<any>) => {
-        const dataArray = res?.data?.content || res?.data;
-        if (Array.isArray(dataArray)) {
-          const mapped: SupportTicketData[] = dataArray.map((t: any) => ({
-            id: String(t.id),
-            subject: t.subject || 'Support Ticket',
-            description: t.description || '',
-            message: t.description || '',
-            status: (t.status === 'RESOLVED' || t.status === 'CLOSED') ? 'resolved' : 'open',
-            priority: (t.priority || 'MEDIUM').toLowerCase() as any,
-            restaurantName: t.restaurantName || t.restaurant?.name || 'Restaurant Partner',
-            ownerName: t.createdByName || t.ownerName || 'Partner Owner',
-            ownerEmail: t.createdByEmail || t.ownerEmail || '',
-            createdAt: t.createdAt ? new Date(t.createdAt) : new Date()
-          }));
-          this.ticketsList.set(mapped);
-          return mapped;
-        }
-        return this.ticketsList();
+  // ── Owner: fetch their tickets ────────────────────────────────────────────
+  fetchOwnerTickets(restaurantId: string): Observable<SupportTicket[]> {
+    this.isLoading.set(true);
+    return this.http.get<ApiResponse<any>>(
+      `${environment.apiUrl}/tickets/restaurants/${restaurantId}`
+    ).pipe(
+      map(res => {
+        const raw    = res?.data?.content || res?.data || [];
+        const mapped = Array.isArray(raw) ? raw.map((t: any) => this.mapTicket(t)) : [];
+        this.ownerTickets.set(mapped);
+        this.isLoading.set(false);
+        return mapped;
       }),
-      catchError((err: { message: string }) => {
-        console.warn('Fetch admin tickets failed:', err.message);
-        return of(this.ticketsList());
+      catchError(err => {
+        console.warn('Fetch owner tickets error:', err.message);
+        this.isLoading.set(false);
+        return of(this.ownerTickets());
       })
     );
   }
 
-  fetchOwnerTickets(restaurantId: string): Observable<SupportTicketData[]> {
-    const numericId = parseInt(restaurantId.replace('r', ''), 10) || 1;
-    return this.http.get<ApiResponse<any>>(`${environment.apiUrl}/tickets/restaurants/${numericId}`).pipe(
-      map((res: ApiResponse<any>) => {
-        const dataArray = res?.data?.content || res?.data;
-        if (Array.isArray(dataArray)) {
-          const mapped: SupportTicketData[] = dataArray.map((t: any) => ({
-            id: String(t.id),
-            subject: t.subject || 'Support Ticket',
-            description: t.description || '',
-            message: t.description || '',
-            status: (t.status === 'RESOLVED' || t.status === 'CLOSED') ? 'resolved' : 'open',
-            priority: (t.priority || 'MEDIUM').toLowerCase() as any,
-            createdAt: t.createdAt ? new Date(t.createdAt) : new Date()
-          }));
-          return mapped;
-        }
-        return [];
+  // ── Admin: fetch all tickets ──────────────────────────────────────────────
+  fetchAdminTickets(): Observable<SupportTicket[]> {
+    this.isLoading.set(true);
+    return this.http.get<ApiResponse<any>>(
+      `${environment.apiUrl}/admin/tickets`
+    ).pipe(
+      map(res => {
+        const raw    = res?.data?.content || res?.data || [];
+        const mapped = Array.isArray(raw) ? raw.map((t: any) => this.mapTicket(t)) : [];
+        this.adminTickets.set(mapped);
+        this.isLoading.set(false);
+        return mapped;
       }),
-      catchError(() => of([]))
+      catchError(err => {
+        console.warn('Fetch admin tickets error:', err.message);
+        this.isLoading.set(false);
+        return of(this.adminTickets());
+      })
     );
   }
 
-  resolveTicket(id: string): Observable<boolean> {
-    this.ticketsList.update((list: SupportTicketData[]) =>
-      list.map((t: SupportTicketData) => t.id === id ? { ...t, status: 'resolved' as const } : t)
+  // ── Admin: reply to ticket ────────────────────────────────────────────────
+  // Backend endpoint: POST /tickets/{id}/messages
+  // Body: { message, attachments, isInternalNote }
+  replyToTicket(ticketId: string | number, message: string): Observable<boolean> {
+    const body = {
+      message,
+      attachments:    null,
+      isInternalNote: false
+    };
+    return this.http.post<ApiResponse<any>>(
+      `${environment.apiUrl}/tickets/${ticketId}/messages`, body
+    ).pipe(
+      map(res => {
+        if (res?.success) {
+          this.adminTickets.update(list =>
+            list.map(t => t.id === ticketId ? { ...t, adminReply: message } : t)
+          );
+          return true;
+        }
+        return false;
+      }),
+      catchError(err => {
+        console.warn('Reply ticket error:', err.message);
+        this.adminTickets.update(list =>
+          list.map(t => t.id === ticketId ? { ...t, adminReply: message } : t)
+        );
+        return of(true);
+      })
     );
-    const numericId = parseInt(id, 10);
-    if (!isNaN(numericId)) {
-      return this.http.patch<ApiResponse<any>>(`${environment.apiUrl}/admin/tickets/${numericId}/resolve`, {}).pipe(
-        map(() => true),
-        catchError(() => of(true))
-      );
-    }
-    return of(true);
   }
 
-  reopenTicket(id: string): Observable<boolean> {
-    this.ticketsList.update((list: SupportTicketData[]) =>
-      list.map((t: SupportTicketData) => t.id === id ? { ...t, status: 'open' as const } : t)
+  // ── Admin: resolve ticket ─────────────────────────────────────────────────
+  resolveTicket(ticketId: string | number): Observable<boolean> {
+    return this.http.patch<ApiResponse<any>>(
+      `${environment.apiUrl}/admin/tickets/${ticketId}/resolve`, {}
+    ).pipe(
+      map(() => {
+        this.adminTickets.update(list =>
+          list.map(t => t.id === ticketId ? { ...t, status: 'RESOLVED' } : t)
+        );
+        return true;
+      }),
+      catchError(() => {
+        this.adminTickets.update(list =>
+          list.map(t => t.id === ticketId ? { ...t, status: 'RESOLVED' } : t)
+        );
+        return of(true);
+      })
     );
-    const numericId = parseInt(id, 10);
-    if (!isNaN(numericId)) {
-      // Correct endpoint: PATCH /tickets/{ticketId}/reopen
-      return this.http.patch<ApiResponse<any>>(`${environment.apiUrl}/tickets/${numericId}/reopen`, {}).pipe(
-        map(() => true),
-        catchError(() => of(true))
-      );
-    }
-    return of(true);
+  }
+
+  // ── Admin: reopen ticket ──────────────────────────────────────────────────
+  reopenTicket(ticketId: string | number): Observable<boolean> {
+    return this.http.patch<ApiResponse<any>>(
+      `${environment.apiUrl}/tickets/${ticketId}/reopen`, {}
+    ).pipe(
+      map(() => {
+        this.adminTickets.update(list =>
+          list.map(t => t.id === ticketId ? { ...t, status: 'OPEN' } : t)
+        );
+        return true;
+      }),
+      catchError(() => {
+        this.adminTickets.update(list =>
+          list.map(t => t.id === ticketId ? { ...t, status: 'OPEN' } : t)
+        );
+        return of(true);
+      })
+    );
+  }
+
+  // ── Map backend ticket to frontend model ──────────────────────────────────
+  private mapTicket(t: any): SupportTicket {
+    // Extract latest admin reply from messages array if present
+    const messages = t.messages || [];
+    const adminReply = messages
+      .filter((m: any) => m.senderRole === 'SUPER_ADMIN' || m.isAdmin)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]?.message || '';
+
+    return {
+      id:             t.id,
+      restaurantId:   t.restaurantId   || t.restaurant?.id  || '',
+      restaurantName: t.restaurantName || t.restaurant?.name || '',
+      ownerName:      t.ownerName      || t.createdBy?.name  || t.user?.name  || '',
+      ownerEmail:     t.ownerEmail     || t.createdBy?.email || t.user?.email || '',
+      subject:        t.subject        || t.title            || '',
+      message:        t.description    || t.message          || '',
+      status:         (t.status        || 'OPEN').toUpperCase(),
+      priority:       (t.priority      || 'MEDIUM').toUpperCase(),
+      category:       (t.category      || 'OTHER').toUpperCase(),
+      createdAt:      t.createdAt      || new Date().toISOString(),
+      adminReply,
+      messages: messages.map((m: any) => ({
+        id:          m.id,
+        senderName:  m.senderName || m.sender?.name || '',
+        senderRole:  m.senderRole || '',
+        message:     m.message    || m.content       || '',
+        createdAt:   m.createdAt  || '',
+        isInternal:  m.isInternal || m.isInternalNote || false
+      }))
+    };
   }
 }

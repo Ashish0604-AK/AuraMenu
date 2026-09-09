@@ -15,6 +15,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmailAndIsDeletedFalse(String email);
 
+    Optional<User> findByRestaurantIdAndRole(Long restaurantId, User.Role role);
+
     boolean existsByEmail(String email);
 
     boolean existsByEmailAndIsDeletedFalse(String email);
